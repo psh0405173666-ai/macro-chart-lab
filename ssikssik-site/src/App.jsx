@@ -1,16 +1,14 @@
 import { useState, useEffect } from "react";
-import { Terminal, Mail, Lock, Unlock, Trash2, ChevronDown, AlertTriangle, Pencil, LogOut } from "lucide-react";
+import { Terminal, Lock, Unlock, Trash2, ChevronDown, AlertTriangle, Pencil, LogOut } from "lucide-react";
 import { supabase } from "./lib/supabase";
 import { loadAll, save, remove, isAdmin } from "./lib/db";
-import { G, R, BG, CARD, LINE, bgI, F, In, Sel, Ta, Btn, Panel, Sec } from "./lib/ui";
+import { G, R, BG, CARD, LINE, F, In, Sel, Ta, Btn, Panel, Sec } from "./lib/ui";
 import Login from "./components/Login";
 import { Banner, ReferralAdmin } from "./components/Referral";
 
 const CFG = {
   name: "씩씩꿀단지",
   bio: "매크로 흐름과 차트 시나리오, 그리고 내 실제 포지션을 숨김없이 기록하는 리서치 노트",
-  contact: "contact@example.com", // 개인정보 보호책임자 연락처 (실제 이메일로 교체)
-  nl: { live: false, vendor: "뉴스레터 발송 서비스명" }, // 구독 서비스 연결 후 live: true
 };
 const ST = { 진행중: G, 대기중: "#FBBF24", 익절완료: "#38BDF8" };
 const CC = { 매크로: "#A78BFA", 코인: "#FBBF24", 주식: "#38BDF8" };
@@ -124,10 +122,6 @@ function App() {
   const [admin, setAdmin] = useState(false);
   const [cat, setCat] = useState("전체");
   const [open, setOpen] = useState(null);
-  const [em, setEm] = useState("");
-  const [ok, setOk] = useState(null);
-  const [agree, setAgree] = useState(false);
-  const [pv, setPv] = useState(false);
 
   const load = () => loadAll().then((x) => { setD(x); setSt("ready"); }).catch((e) => { setSt("error"); setMsg(e.message); });
   useEffect(() => {
@@ -144,14 +138,6 @@ function App() {
   const del = (k, id) => window.confirm("정말 삭제할까요?") && run(() => remove(k, id));
   const upd = (id, patch) => run(() => save("pos", patch, id));
   const logout = async () => { await supabase.auth.signOut(); if (onAdmin) window.location.replace("/"); };
-  // 뉴스레터: CFG.nl.live가 false면 저장·발송 없이 화면만 동작합니다
-  const sub = () => {
-    if (!/^\S+@\S+\.\S+$/.test(em.trim())) return setOk(false);
-    if (!agree) return setOk("agree");
-    // TODO: 구독 서비스(스티비 등) API 호출. 개인정보(agree) 동의 여부와 동의 시각을 함께 저장하세요
-    setOk(CFG.nl.live ? true : "demo");
-    if (CFG.nl.live) setEm("");
-  };
   const pos = d.pos;
   const list = d.sc.filter((s) => cat === "전체" || s.cat === cat);
   const refShow = d.ref.find((r) => r.active && r.fiu_checked);
@@ -192,21 +178,6 @@ function App() {
               <p className="text-sm text-gray-400 mt-1 leading-relaxed">{CFG.bio}</p>
               {refShow && <p className="text-xs mt-2" style={{ color: "#FBBF24" }}>광고 포함: 이 사이트의 거래소 링크는 제휴(레퍼럴) 광고이며, 가입 시 운영자가 수수료를 지급받습니다.</p>}
             </div>
-          </div>
-          <div className="md:w-80 rounded-xl border p-4" style={{ background: CARD, borderColor: LINE }}>
-            <div className="flex items-center gap-1.5 text-sm font-semibold"><Mail size={15} color={G} />주간 뉴스레터</div>
-            <p className="text-xs text-gray-500 mt-1">매주 포지션 변경과 다음 주 시나리오를 보내드립니다.</p>
-            <div className="flex gap-2 mt-3">
-              <input value={em} onChange={(e) => { setEm(e.target.value); setOk(null); }} onKeyDown={(e) => e.key === "Enter" && sub()} placeholder="이메일 주소" inputMode="email"
-                style={bgI} className="min-w-0 flex-1 rounded-md border border-gray-700 px-3 py-2 text-sm text-gray-100 outline-none focus:border-emerald-400" />
-              <button onClick={sub} className="shrink-0 rounded-md px-4 text-sm font-bold" style={{ background: G, color: "#04110B" }}>구독</button>
-            </div>
-            <label className="flex items-start gap-2 mt-3 text-xs text-gray-400 leading-relaxed">
-              <input type="checkbox" checked={agree} onChange={(e) => { setAgree(e.target.checked); setOk(null); }} className="mt-0.5 shrink-0" />
-              <span>(필수) 개인정보 수집·이용 동의: 이메일 주소를 뉴스레터 발송 목적으로 수집하며 구독 해지 시까지 보관합니다. 동의를 거부할 수 있으나 구독이 제한됩니다.</span>
-            </label>
-            <button onClick={() => { setPv(true); setTimeout(() => document.getElementById("privacy")?.scrollIntoView({ behavior: "smooth" }), 60); }} className="mt-2 text-xs underline text-gray-300">개인정보 처리방침 보기</button>
-            {ok !== null && <p className="text-xs mt-2" style={{ color: ok === true ? G : ok === "demo" ? "#FBBF24" : R }}>{{ true: "구독 신청이 접수되었습니다.", demo: "데모 화면입니다. 구독 서비스가 연결되지 않아 이메일은 저장되지 않았습니다.", agree: "개인정보 수집·이용에 동의해 주세요.", false: "이메일 형식을 확인해 주세요." }[ok]}</p>}
           </div>
         </section>
 
@@ -273,18 +244,6 @@ function App() {
           <p>이 사이트의 모든 내용은 정보 제공과 개인 기록을 위한 것이며, 특정 자산의 매수·매도를 권유하지 않습니다. 개별 투자 상담이나 1:1 자문은 제공하지 않습니다. 표시된 가격과 시나리오는 작성자 개인의 의견이며 실제 결과와 다를 수 있고, 수익을 보장하지 않습니다. 모든 투자 판단과 그 결과에 대한 책임은 투자자 본인에게 있습니다. 코인과 레버리지 상품은 원금 전액을 잃을 수 있습니다.</p>
           <p className="mt-2"><b className="text-gray-400">이해관계 고지</b> 운영자는 이 사이트에 기재된 자산을 보유하고 있을 수 있습니다. 각 시나리오에는 작성 시점의 보유 현황과 매도 계획을 함께 표시하고, 포지션이 바뀌면 업데이트 시각과 함께 갱신합니다.</p>
           {refShow && <p className="mt-2"><b className="text-gray-400">광고 고지</b> 이 사이트의 거래소 링크는 제휴(레퍼럴) 광고이며, 가입 시 운영자가 수수료를 지급받습니다.</p>}
-          {/* 처리방침은 구독 서비스 연결 후 실제 내용에 맞게 수정하고 전문가 검토를 받으세요 */}
-          <details id="privacy" open={pv} onToggle={(e) => setPv(e.currentTarget.open)} className="mt-3">
-            <summary className="cursor-pointer text-gray-400">개인정보 처리방침</summary>
-            <div className="mt-2 space-y-1">
-              <p>수집 항목: 이메일 주소 (뉴스레터 신청 시)</p>
-              <p>수집·이용 목적: 뉴스레터 발송과 수신 거부 처리</p>
-              <p>보유·이용 기간: 구독 해지 시까지 (해지 후 지체 없이 파기)</p>
-              <p>처리 위탁: {CFG.nl.vendor} (뉴스레터 발송)</p>
-              <p>정보주체의 권리: 열람·정정·삭제·처리정지를 요청할 수 있으며, 동의를 거부할 수 있습니다. 거부 시 구독이 제한됩니다.</p>
-              <p>개인정보 보호책임자 및 문의: {CFG.contact}</p>
-            </div>
-          </details>
           <p className="mt-3 font-mono text-gray-600">© 2026 {CFG.name}</p>
         </footer>
       </main>
