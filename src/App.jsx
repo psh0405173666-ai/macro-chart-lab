@@ -16,12 +16,22 @@ const CC = { 매크로: "#A78BFA", 코인: "#FBBF24", 주식: "#38BDF8" };
 const MK = ["코인", "미국주식", "국내주식"], STS = Object.keys(ST), CATS = Object.keys(CC);
 
 const pc = (a, b) => { const v = ((a - b) / b) * 100; return (v > 0 ? "+" : "") + v.toFixed(1) + "%"; };
+// 손익비 = 이익폭 ÷ 손실폭. 매수(손절가 < 진입가 < 목표가)와 매도(목표가 < 진입가 < 손절가) 모두 계산하고, 순서가 맞지 않으면 null
+const calc = (e, t, s) => {
+  e = +e; t = +t; s = +s;
+  const long = t > e && e > s, short = t < e && e < s;
+  if (!(e > 0 && t > 0 && s > 0) || !(long || short)) return null;
+  const gain = Math.abs(t - e), loss = Math.abs(e - s);
+  return { ratio: gain / loss, gain: (gain / e) * 100, loss: (loss / e) * 100, dir: long ? "매수" : "매도(숏)" };
+};
 function PosForm({ onSave, edit, onCancel }) {
   const e0 = { name: "", ticker: "", market: "코인", status: "대기중", currency: "USD", entry: "", target: "", stop: "" };
   const [f, setF] = useState(e0);
   const s = (k) => (e) => setF({ ...f, [k]: e.target.value });
   useEffect(() => setF(edit ? { name: edit.name, ticker: edit.ticker === "-" ? "" : edit.ticker, market: edit.market, status: edit.status, currency: edit.currency || "USD", entry: edit.entry, target: edit.target, stop: edit.stop } : e0), [edit]);
-  const ok = f.name.trim() && [f.entry, f.target, f.stop].every((v) => Number(v) > 0);
+  const r = calc(f.entry, f.target, f.stop);
+  const filled = [f.entry, f.target, f.stop].every((v) => Number(v) > 0);
+  const ok = f.name.trim() && r;
   return (
     <Panel t={edit ? "포지션 수정" : "새 포지션 추가"}>
       <div className="grid grid-cols-2 gap-2">
@@ -34,8 +44,13 @@ function PosForm({ onSave, edit, onCancel }) {
       <div className="grid grid-cols-3 gap-2">
         <F l="진입가"><In type="number" value={f.entry} onChange={s("entry")} /></F>
         <F l="목표가"><In type="number" value={f.target} onChange={s("target")} /></F>
-        <F l="무효화가"><In type="number" value={f.stop} onChange={s("stop")} /></F>
+        <F l="손절가"><In type="number" value={f.stop} onChange={s("stop")} /></F>
       </div>
+      {filled && (
+        <p className="text-xs font-mono" style={{ color: r ? G : R }}>
+          {r ? `손익비 1 : ${+r.ratio.toFixed(2)} (${r.dir} 기준, 이익 +${r.gain.toFixed(1)}% / 손실 -${r.loss.toFixed(1)}%)` : "손절가·진입가·목표가 순서를 확인하세요 (매수는 손절가 < 진입가 < 목표가, 매도는 반대)"}
+        </p>
+      )}
       <Btn off={!ok} onClick={() => { onSave({ ...f, name: f.name.trim(), ticker: f.ticker.trim() || "-", entry: +f.entry, target: +f.target, stop: +f.stop }); if (!edit) setF(e0); }}>{edit ? "수정 저장" : "포지션 추가"}</Btn>
       {edit && <button onClick={onCancel} className="w-full text-xs text-gray-400 py-1">수정 취소</button>}
     </Panel>
@@ -59,7 +74,7 @@ function ScForm({ onSave, edit, onCancel }) {
       <F l="한 줄 요약"><In value={f.sum} onChange={s("sum")} /></F>
       <F l="메인 시나리오"><Ta value={f.mt} onChange={s("mt")} /></F>
       <F l="대안 시나리오"><Ta value={f.at} onChange={s("at")} /></F>
-      <F l="이해관계 고지 (필수): 작성 시점 보유 현황·매도 계획"><Ta value={f.hold} onChange={s("hold")} placeholder="예: BTC 현물 보유 중, 무효화 가격 이탈 시 정리 예정" /></F>
+      <F l="이해관계 고지 (필수): 작성 시점 보유 현황·매도 계획"><Ta value={f.hold} onChange={s("hold")} placeholder="예: BTC 현물 보유 중, 손절가 이탈 시 정리 예정" /></F>
       <Btn off={!ok} onClick={() => { onSave({ cat: f.cat, hold: f.hold.trim(), title: f.title.trim(), sum: f.sum.trim(), main: { t: f.mt.trim(), p }, alt: { t: f.at.trim(), p: 100 - p } }); if (!edit) setF(e0); }}>{edit ? "수정 저장" : "시나리오 발행"}</Btn>
       {edit && <button onClick={onCancel} className="w-full text-xs text-gray-400 py-1">수정 취소</button>}
     </Panel>
@@ -76,7 +91,7 @@ const Cell = ({ l, v, s, c }) => (
 
 function PosCard({ p, admin, onDel, onUpd, onEdit }) {
   const c = ST[p.status], cur = (p.currency || (p.market === "국내주식" ? "KRW" : "USD")) === "KRW" ? "₩" : "$", f = (v) => cur + Number(v).toLocaleString();
-  const risk = p.entry - p.stop;
+  const r = calc(p.entry, p.target, p.stop);
   return (
     <div className="rounded-xl border p-4" style={{ background: CARD, borderColor: LINE }}>
       <div className="flex items-start justify-between gap-2">
@@ -89,10 +104,10 @@ function PosCard({ p, admin, onDel, onUpd, onEdit }) {
       <div className="grid grid-cols-3 gap-2 mt-4 text-center">
         <Cell l="진입가" v={f(p.entry)} />
         <Cell l="목표가" v={f(p.target)} s={pc(p.target, p.entry)} c={G} />
-        <Cell l="무효화" v={f(p.stop)} s={pc(p.stop, p.entry)} c={R} />
+        <Cell l="손절가" v={f(p.stop)} s={pc(p.stop, p.entry)} c={R} />
       </div>
       <div className="flex items-center justify-between mt-3 text-xs text-gray-500">
-        <span>손익비 <span className="font-mono text-gray-300">1:{risk > 0 ? ((p.target - p.entry) / risk).toFixed(1) : "-"}</span></span>
+        <span>손익비 <span className="font-mono" style={{ color: r ? (r.ratio >= 2 ? G : r.ratio >= 1 ? "#FBBF24" : R) : "#9CA3AF" }}>{r ? `1 : ${+r.ratio.toFixed(2)}` : "-"}</span></span>
         <span className="font-mono">업데이트 {p.updated || "기록 없음"}</span>
       </div>
       {admin && (
