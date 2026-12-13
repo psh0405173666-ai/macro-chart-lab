@@ -5,6 +5,7 @@ import { loadAll, save, remove, isAdmin } from "./lib/db";
 import { G, R, BG, CARD, LINE, F, In, Sel, Ta, Btn, Panel, Sec } from "./lib/ui";
 import Login from "./components/Login";
 import { Banner, ReferralAdmin } from "./components/Referral";
+import News from "./components/News";
 
 const CFG = {
   name: "씩씩꿀단지",
@@ -16,17 +17,18 @@ const MK = ["코인", "미국주식", "국내주식"], STS = Object.keys(ST), CA
 
 const pc = (a, b) => { const v = ((a - b) / b) * 100; return (v > 0 ? "+" : "") + v.toFixed(1) + "%"; };
 function PosForm({ onSave, edit, onCancel }) {
-  const e0 = { name: "", ticker: "", market: "코인", status: "대기중", entry: "", target: "", stop: "" };
+  const e0 = { name: "", ticker: "", market: "코인", status: "대기중", currency: "USD", entry: "", target: "", stop: "" };
   const [f, setF] = useState(e0);
   const s = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  useEffect(() => setF(edit ? { name: edit.name, ticker: edit.ticker === "-" ? "" : edit.ticker, market: edit.market, status: edit.status, entry: edit.entry, target: edit.target, stop: edit.stop } : e0), [edit]);
+  useEffect(() => setF(edit ? { name: edit.name, ticker: edit.ticker === "-" ? "" : edit.ticker, market: edit.market, status: edit.status, currency: edit.currency || "USD", entry: edit.entry, target: edit.target, stop: edit.stop } : e0), [edit]);
   const ok = f.name.trim() && [f.entry, f.target, f.stop].every((v) => Number(v) > 0);
   return (
     <Panel t={edit ? "포지션 수정" : "새 포지션 추가"}>
       <div className="grid grid-cols-2 gap-2">
         <F l="종목명"><In value={f.name} onChange={s("name")} placeholder="예: 이더리움" /></F>
         <F l="티커"><In value={f.ticker} onChange={s("ticker")} placeholder="ETH" /></F>
-        <F l="시장"><Sel opts={MK} value={f.market} onChange={s("market")} /></F>
+        <F l="시장"><Sel opts={MK} value={f.market} onChange={(e) => setF({ ...f, market: e.target.value, currency: e.target.value === "국내주식" ? "KRW" : f.currency })} /></F>
+        <F l="통화 ($ / ₩)"><Sel opts={["USD", "KRW"]} value={f.currency} onChange={s("currency")} /></F>
         <F l="상태"><Sel opts={STS} value={f.status} onChange={s("status")} /></F>
       </div>
       <div className="grid grid-cols-3 gap-2">
@@ -73,7 +75,7 @@ const Cell = ({ l, v, s, c }) => (
 );
 
 function PosCard({ p, admin, onDel, onUpd, onEdit }) {
-  const c = ST[p.status], cur = p.market === "국내주식" ? "₩" : "$", f = (v) => cur + Number(v).toLocaleString();
+  const c = ST[p.status], cur = (p.currency || (p.market === "국내주식" ? "KRW" : "USD")) === "KRW" ? "₩" : "$", f = (v) => cur + Number(v).toLocaleString();
   const risk = p.entry - p.stop;
   return (
     <div className="rounded-xl border p-4" style={{ background: CARD, borderColor: LINE }}>
@@ -112,7 +114,7 @@ const Case = ({ c, t, x }) => (
 );
 
 function App() {
-  const [d, setD] = useState({ pos: [], sc: [], ref: [] });
+  const [d, setD] = useState({ pos: [], sc: [], ref: [], news: [] });
   const [st, setSt] = useState("loading");
   const [msg, setMsg] = useState("");
   const [auth, setAuth] = useState(false);
@@ -190,6 +192,7 @@ function App() {
         </Sec>
 
 
+        <News rows={d.news} admin={admin} onHide={(n) => run(() => save("news", { hidden: !n.hidden }, n.id))} />
         {refShow && <Banner r={refShow} />}
         {admin && <div className="mt-10"><ReferralAdmin rows={d.ref} onSave={saveRef} onDel={(id) => del("ref", id)} /></div>}
 

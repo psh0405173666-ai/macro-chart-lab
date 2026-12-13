@@ -1,6 +1,6 @@
 import { supabase } from "./supabase";
 
-const T = { pos: "positions", sc: "scenarios", ref: "referrals" };
+const T = { pos: "positions", sc: "scenarios", ref: "referrals", news: "news" };
 const kst = (t) => new Date(t).toLocaleString("sv-SE", { timeZone: "Asia/Seoul" }).slice(0, 16).replace(/-/g, ".");
 
 // DB 행 → 화면(UI)에서 쓰는 모양
@@ -10,15 +10,19 @@ const toSc = (r) => ({
   main: { t: r.main_text, p: r.main_prob }, alt: { t: r.alt_text, p: 100 - r.main_prob },
 });
 // 화면 → DB 행 (undefined 값은 전송되지 않아 부분 수정도 가능)
-const fromPos = (x) => ({ name: x.name, ticker: x.ticker, market: x.market, entry: x.entry, target: x.target, stop: x.stop, status: x.status });
+const fromPos = (x) => ({ name: x.name, ticker: x.ticker, market: x.market, entry: x.entry, target: x.target, stop: x.stop, status: x.status, currency: x.currency });
 const fromSc = (x) => ({ cat: x.cat, title: x.title, summary: x.sum, main_text: x.main.t, main_prob: x.main.p, alt_text: x.alt.t, disclosure: x.hold });
 
 export async function loadAll() {
-  const q = (t) => supabase.from(t).select("*").order("created_at", { ascending: false });
-  const [p, s, r] = await Promise.all([q("positions"), q("scenarios"), q("referrals")]);
+  const q = (t, col) => supabase.from(t).select("*").order(col, { ascending: false });
+  const [p, s, r, n] = await Promise.all([
+    q("positions", "created_at"), q("scenarios", "created_at"), q("referrals", "created_at"), q("news", "published_at").limit(40),
+  ]);
   const err = p.error || s.error || r.error;
   if (err) throw err;
-  return { pos: p.data.map(toPos), sc: s.data.map(toSc), ref: r.data };
+  // news 테이블이 아직 없어도(마이그레이션 전) 사이트는 정상 동작합니다
+  const news = n.error ? [] : n.data.map((x) => ({ ...x, date: kst(x.published_at) }));
+  return { pos: p.data.map(toPos), sc: s.data.map(toSc), ref: r.data, news };
 }
 
 export async function save(k, x, id) {

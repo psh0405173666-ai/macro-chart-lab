@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /admin
 
-Sitemap: https://YOUR-DOMAIN/sitemap.xml
+Sitemap: https://macro-chart-lab-beta.vercel.app/sitemap.xml
