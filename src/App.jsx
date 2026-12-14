@@ -1,11 +1,13 @@
-import { useState, useEffect } from "react";
-import { Terminal, Lock, Unlock, Trash2, ChevronDown, AlertTriangle, Pencil, LogOut } from "lucide-react";
+import { useState, useEffect, useMemo } from "react";
+import { Terminal, Lock, Unlock, Trash2, ChevronDown, AlertTriangle, Pencil, LogOut, Image as ImageIcon } from "lucide-react";
 import { supabase } from "./lib/supabase";
-import { loadAll, save, remove, isAdmin } from "./lib/db";
+import { loadAll, save, remove, isAdmin, uploadImages, removeImages, imageUrl } from "./lib/db";
+import { MAX_IMAGES } from "./lib/image";
 import { G, R, BG, CARD, LINE, F, In, Sel, Ta, Btn, Panel, Sec } from "./lib/ui";
 import Login from "./components/Login";
 import { Banner, ReferralAdmin } from "./components/Referral";
 import News from "./components/News";
+import Gallery, { Thumb } from "./components/Gallery";
 
 const CFG = {
   name: "씩씩꿀단지",
@@ -61,9 +63,34 @@ function ScForm({ onSave, edit, onCancel }) {
   const e0 = { cat: "매크로", p: 60, title: "", sum: "", mt: "", at: "", hold: "" };
   const [f, setF] = useState(e0);
   const s = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  useEffect(() => setF(edit ? { cat: edit.cat, p: edit.main.p, title: edit.title, sum: edit.sum, mt: edit.main.t, at: edit.alt.t, hold: edit.hold || "" } : e0), [edit]);
+  const [keep, setKeep] = useState([]);   // 이미 올라가 있는 이미지(경로)
+  const [files, setFiles] = useState([]);   // 새로 고른 파일
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    setF(edit ? { cat: edit.cat, p: edit.main.p, title: edit.title, sum: edit.sum, mt: edit.main.t, at: edit.alt.t, hold: edit.hold || "" } : e0);
+    setKeep(edit ? edit.images || [] : []); setFiles([]); setErr("");
+  }, [edit]);
   const p = Math.min(95, Math.max(5, Number(f.p) || 60));
   const ok = f.title.trim() && f.mt.trim() && f.at.trim() && f.hold.trim();
+  const previews = useMemo(() => files.map((x) => URL.createObjectURL(x)), [files]);
+  useEffect(() => () => previews.forEach((u) => URL.revokeObjectURL(u)), [previews]);
+  const submit = async () => {
+    setBusy(true); setErr("");
+    let added = [];
+    try {
+      added = await uploadImages(files);
+      const done = await onSave({ cat: f.cat, hold: f.hold.trim(), title: f.title.trim(), sum: f.sum.trim(), main: { t: f.mt.trim(), p }, alt: { t: f.at.trim(), p: 100 - p }, images: [...keep, ...added] });
+      if (!done) { await removeImages(added).catch(() => {}); setErr("저장에 실패했습니다. 위 오류 메시지를 확인하세요."); }
+      else {
+        const gone = edit ? (edit.images || []).filter((x) => !keep.includes(x)) : [];
+        if (gone.length) await removeImages(gone).catch(() => {});
+        if (!edit) { setF(e0); setKeep([]); }
+        setFiles([]);
+      }
+    } catch (e) { await removeImages(added).catch(() => {}); setErr("이미지 업로드 실패: " + e.message); }
+    setBusy(false);
+  };
   return (
     <Panel t={edit ? "시나리오 수정" : "새 시나리오 작성"}>
       <div className="grid grid-cols-2 gap-2">
@@ -74,8 +101,20 @@ function ScForm({ onSave, edit, onCancel }) {
       <F l="한 줄 요약"><In value={f.sum} onChange={s("sum")} /></F>
       <F l="메인 시나리오"><Ta value={f.mt} onChange={s("mt")} /></F>
       <F l="대안 시나리오"><Ta value={f.at} onChange={s("at")} /></F>
+      <F l={`이미지 첨부 (최대 ${MAX_IMAGES}장, 차트 캡처 등)`}>
+        <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple disabled={keep.length + files.length >= MAX_IMAGES}
+          onChange={(e) => { setFiles([...files, ...e.target.files].slice(0, MAX_IMAGES - keep.length)); e.target.value = ""; }}
+          className="mt-1 block w-full text-xs text-gray-400 file:mr-3 file:rounded-md file:border-0 file:bg-gray-700 file:px-3 file:py-1.5 file:text-xs file:text-gray-100" />
+      </F>
+      {(keep.length > 0 || files.length > 0) && (
+        <div className="flex flex-wrap gap-2">
+          {keep.map((k) => <Thumb key={k} src={imageUrl(k)} onRemove={() => setKeep(keep.filter((x) => x !== k))} />)}
+          {previews.map((u, i) => <Thumb key={u} src={u} onRemove={() => setFiles(files.filter((_, j) => j !== i))} />)}
+        </div>
+      )}
       <F l="이해관계 고지 (필수): 작성 시점 보유 현황·매도 계획"><Ta value={f.hold} onChange={s("hold")} placeholder="예: BTC 현물 보유 중, 손절가 이탈 시 정리 예정" /></F>
-      <Btn off={!ok} onClick={() => { onSave({ cat: f.cat, hold: f.hold.trim(), title: f.title.trim(), sum: f.sum.trim(), main: { t: f.mt.trim(), p }, alt: { t: f.at.trim(), p: 100 - p } }); if (!edit) setF(e0); }}>{edit ? "수정 저장" : "시나리오 발행"}</Btn>
+      {err && <p className="text-xs" style={{ color: R }}>{err}</p>}
+      <Btn off={!ok || busy} onClick={submit}>{busy ? "저장 중..." : edit ? "수정 저장" : "시나리오 발행"}</Btn>
       {edit && <button onClick={onCancel} className="w-full text-xs text-gray-400 py-1">수정 취소</button>}
     </Panel>
   );
@@ -150,9 +189,13 @@ function App() {
   useEffect(() => { if (!auth) { setAdmin(false); setEdit(null); } else if (onAdmin) setAdmin(true); }, [auth]);
 
   const run = async (fn) => { try { await fn(); setMsg(""); await load(); return true; } catch (e) { setMsg("저장 실패: " + e.message); return false; } };
-  const onSave = (k) => (x) => run(() => save(k, x, edit && edit.k === k ? edit.row.id : undefined)).then((done) => done && setEdit(null));
+  const onSave = (k) => (x) => run(() => save(k, x, edit && edit.k === k ? edit.row.id : undefined)).then((done) => { if (done) setEdit(null); return done; });
   const saveRef = (x, id) => run(() => save("ref", x, id));
-  const del = (k, id) => window.confirm("정말 삭제할까요?") && run(() => remove(k, id));
+  const del = (k, id) => window.confirm("정말 삭제할까요?") && run(async () => {
+    const imgs = k === "sc" ? (d.sc.find((x) => x.id === id) || {}).images || [] : [];
+    await remove(k, id);
+    if (imgs.length) await removeImages(imgs).catch(() => {}); // 첨부 이미지도 함께 정리
+  });
   const upd = (id, patch) => run(() => save("pos", patch, id));
   const logout = async () => { await supabase.auth.signOut(); if (onAdmin) window.location.replace("/"); };
   const pos = d.pos;
@@ -228,7 +271,7 @@ function App() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 text-xs mb-1.5">
                         <span className="px-2 py-0.5 rounded" style={{ color: CC[s.cat], background: CC[s.cat] + "1A" }}>{s.cat}</span>
-                        <span className="font-mono text-gray-500">{s.date}</span>
+                        <span className="font-mono text-gray-500">{s.date}</span>{s.images.length > 0 && <span className="flex items-center gap-1 text-gray-500"><ImageIcon size={12} />{s.images.length}</span>}
                       </div>
                       <div className="font-semibold leading-snug">{s.title}</div>
                       {s.sum && <p className="text-sm text-gray-400 mt-1">{s.sum}</p>}
@@ -237,6 +280,7 @@ function App() {
                   </button>
                   {o && (
                     <div className="px-4 pb-4 grid md:grid-cols-2 gap-3">
+                      {s.images.length > 0 && <Gallery paths={s.images} title={s.title} />}
                       <Case c={G} t="메인 시나리오" x={s.main} />
                       <Case c={R} t="대안 시나리오" x={s.alt} />
                       <div className="md:col-span-2 rounded-lg p-3 border text-xs leading-relaxed" style={{ borderColor: "#FBBF2455", background: "#FBBF240D", color: "#E5E7EB" }}>
